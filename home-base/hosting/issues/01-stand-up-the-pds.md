@@ -1,43 +1,71 @@
 # 01 — Stand Up the PDS
 
-**What to build:** a self-hosted AT Protocol PDS at the owner's domain. The owner
-performs the setup; this ticket is the tracker and the blocking edge, not a spec
-for the install.
+**What to build:** a self-hosted atproto PDS (Tranquil) for the owner's account on
+one OVHcloud VPS declared in `infra/`, with Postgres on the host, blobs in R2, and
+a backup that has been restored once. Decisions are fixed in ADR 0015; this ticket
+is the work.
 
-**Why now:** the PDS is the source of truth for entity records (films, books,
-music), and it is also required by the self-hosted Tangled deploy, so it blocks
-site deployment itself, not only the feeds.
+**Why now:** the PDS is the source of truth for entity records (ADR 0014) and it
+blocks the knot, CI and site deployment, not only the feeds.
 
-**Context to pull into the development session** (do not re-derive; read first):
+**Context to read first (do not re-derive):**
 
-- `docs/adr/0004-deployment-forge-and-cloud-strategy.md` — forge, cloud split,
-  NixOS + deploy-rs, sops-nix, OpenTofu state in R2. Its open questions include
-  "PDS hosting: Tangled knot on a VPS, managed provider, or self-built?".
-- `.scratch/platform-architecture/sketch.md` — the sovereignty layer, the
-  multi-use VPS, the single `flake-parts` `flake.nix` in `home-base/infra/`.
-- `.scratch/research/adr-0004-deploy-tooling.md` and `-pass-2.md`.
-- **The owner's earlier Nix-flake / multi-use-VPS discussion and the PDS data
-  backup policy.** The repo contains no written backup policy for the PDS; the
-  owner will point to where that discussion lives and it is to be linked here
-  before work starts.
+- `docs/adr/0015-self-hosted-pds-tranquil-on-nixos.md`, then `0004` (flake-parts,
+  deploy-rs, sops-nix) and `0014`.
+- `.scratch/research/tranquil-pds.md`, `pds-disk-and-blobstore.md`,
+  `eco-vps-providers.md`, `external-postgres-and-cloudflare-ssh.md`.
 
-**Decision left to the owner (not a criterion):** migrate the existing
-bsky.social account (official `goat` flow; reversible in principle, "potentially
-destructive" if PLC keys are lost) or start a fresh identity. The site needs only
-the account's DID as one config value.
+**Prerequisites outside this ticket:** the sops-nix secret root (an age key and a
+`.sops.yaml`) is being set up on a separate thread; this ticket cannot render any
+secret until it exists. Also an OVH account and API credentials, a Cloudflare API
+token limited to `Zone.DNS:Edit` on `newell.codes`, and two R2 buckets (blobs and
+backups); a wizard (`/wizard`) is the right tool for those human-only steps.
 
-**Blocking Edges:** Blocks data-feeds/04, data-feeds/05, data-feeds/06,
-data-feeds/07, and site deployment.
+**Open decision:** the provisioning seam. Either create the VPS and DNS records by
+hand and let `infra/` carry the host only, or provision them with Terranix and
+OpenTofu from the start (R2 holds the state, so the state bucket is created by
+hand first). Settle this before the first AC is attempted.
+
+**Decision left to the owner:** none beyond ADR 0015; the real-account migration
+is the last criterion on purpose.
+
+**Blocking Edges:** Blocks site deployment.
+**Blocks:** #02, data-feeds/04, data-feeds/05, data-feeds/06, data-feeds/07.
 
 **Acceptance Criteria:**
 
-- [ ] `GET https://<pds-domain>/xrpc/com.atproto.server.describeServer` returns
-      HTTP 200 over HTTPS with a `did` field (checked with `curl`).
-- [ ] The owner's account can write a record (`com.atproto.repo.createRecord`)
-      and read it back with the unauthenticated `com.atproto.repo.listRecords`
-      (checked with `curl` or `goat`).
-- [ ] The host is declared in the repo's Nix flake (`infra/`), per ADR 0004.
-- [ ] A backup of the PDS data exists and a restore has been exercised once on
-      a scratch machine; the policy is written down and linked from this ticket.
+- [ ] **Spike first:** a scratch Tranquil process with `storage.backend = "s3"`
+      pointed at R2 stores and serves one blob (`AWS_REGION=auto`, path-style
+      addressing as needed), and `pgbackrest check` passes with an R2 repository.
+      If either fails, stop and revise ADR 0015 before building further.
+- [ ] `dig +short pds.newell.codes` returns the VPS's address, not a Cloudflare
+      address.
+- [ ] `GET https://pds.newell.codes/xrpc/com.atproto.server.describeServer`
+      returns HTTP 200 over HTTPS with a `did` field (`curl`).
+- [ ] A throwaway account can write a record with
+      `com.atproto.repo.createRecord`, and the unauthenticated
+      `com.atproto.repo.listRecords` returns it (`curl`).
+- [ ] The throwaway account's DID is reported by a relay
+      (`com.atproto.sync.getRepoStatus` against a public relay), proving the
+      firehose is being crawled.
+- [ ] A blob uploaded through the PDS exists as an object in the R2 blob bucket
+      (`rclone ls`), and the bucket has versioning on.
+- [ ] The host is declared in `infra/` and `nix build` of its system closure
+      succeeds; a `deploy-rs` run converges it from a clean `nixos-anywhere`
+      install.
+- [ ] After a deploy and a week of idle running, `free -m` on the host shows PDS
+      plus Postgres plus Caddy using under 1.5 GB, and `df -h /` shows under 10 GB
+      used, with garbage collection and a generation limit configured.
+- [ ] pgBackRest takes a full backup and archives WAL to R2; `pgbackrest info`
+      shows both. The retention and schedule are written into this ticket.
+- [ ] A restore from R2 onto a scratch host brings the PDS back with the throwaway
+      account's record intact; the wall-clock time is recorded here and is under
+      60 minutes.
+- [ ] `MASTER_KEY` and the owner's PLC rotation key are escrowed somewhere that
+      survives losing the desktop, and the backup policy is written down and
+      linked from this ticket.
+- [ ] **Last:** the real `bsky.social` account is migrated with `goat`, after its
+      repo and keys are archived, and the handle `will.newell.codes` resolves; the
+      site's config holds the new DID as its one value.
 
 **Status:** `open`
