@@ -2,7 +2,7 @@
 
 **What to build:** the guardrails that make an accidental `tofu apply` or
 `tofu destroy` unable to cancel the 24-month prepaid subscription for VPS
-`220793`. They are not hardening; they are the thing that stands between a typo
+`2240793`. They are not hardening; they are the thing that stands between a typo
 and ~$211 plus the PDS.
 
 **Why now:** the destroy path is not a compute delete. Hostinger's API exposes
@@ -30,12 +30,15 @@ resource rather than added afterwards.
 
 - The box already exists (bought in hPanel), so nothing is in state: today
   nothing Tofu runs can destroy it, but an `apply` before the import **buys a
-  second KVM 2 at list price**. Adopt with `tofu import hostinger_vps.pds 220793`,
-  never with `apply`.
+  second KVM 2 at list price**. Adopt with `tofu import hostinger_vps.pds 2240793`,
+  never with `apply`. The provider's importer takes the VPS id alone
+  (`resourceHostingerVPSImport` → `client.GetVirtualMachineWithFullDetails`), so a
+  wrong id fails loudly with "VPS with ID N not found" rather than adopting
+  something else.
 - `plan` is `Optional + Computed` with a `DiffSuppressFunc` that ignores an empty
   old value, so an imported VPS leaves it unset and stays that way — quote the
-  price id (`hostingercom-vps-kvm2-usd-24m`) in a comment instead of in the
-  config.
+  price id (`hostingercom-vps-kvm2-usd-2y` — period 2, unit year, $210.96 first
+  period, $359.76 on renewal) in a comment instead of in the config.
 - `data_center_id = 26` is `ForceNew`, so it is a constant in this repo, not a
   variable a `tfvars` file could shift.
 - `password` never appears in config. If the root password must be rotated it
@@ -44,7 +47,9 @@ resource rather than added afterwards.
   from committed config, which makes git review the real control and the plan
   check the second one.
 - Hostinger-side actions (2FA, snapshots) are outside Tofu entirely and no
-  lifecycle block touches them.
+  lifecycle block touches them. The subscription is `16BWATVcrtUkK3wjj`, two
+  years, **auto-renewing at $359.76 on 2028-11-20** — decide whether to disable
+  auto-renewal well before then, because nothing in this repo does it.
 
 **Blocking Edges:** Blocks #01 — the first `apply` cannot happen until these
 are in place.
@@ -58,7 +63,7 @@ are in place.
       commit**, so there was never a commit that could have replaced the box.
 - [ ] `rg -c '^\s*password\s*=' infra/` returns no match, and
       `rg -n 'password' infra/` shows only comments naming it as forbidden.
-- [ ] `tofu state show hostinger_vps.pds` reports `id = 220793` and
+- [ ] `tofu state show hostinger_vps.pds` reports `id = 2240793` and
       `data_center_id = 26`, and `tofu plan -detailed-exitcode` exits 0 with no
       changes — proving the config produces no `ForceNew` diff against the
       imported box.

@@ -234,8 +234,13 @@ doh_a() {
 sanitise_token() {
   local v="${1//[$'\r\n\t']/}"
   v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
-  v="${v#Bearer }"; v="${v#bearer }"
-  v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+  # Quotes first: a password manager wraps the value, and the "Bearer " strip
+  # below only matches at the very start.
+  while [[ ${#v} -ge 2 && ( "$v" == \"*\" || "$v" == \'*\' ) ]]; do
+    v="${v:1:${#v}-2}"
+    v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  done
+  v="${v#Bearer }"; v="${v#bearer }"; v="${v#BEARER }"
   printf '%s' "${v// /}"
 }
 
@@ -324,11 +329,15 @@ fi
 if [[ "$AUTHED" == 1 ]] && vms=$(hapi /api/vps/v1/virtual-machines 2>&1); then
   if printf '%s' "$vms" | jq -e 'type == "array"' >/dev/null 2>&1; then
     printf '%s' "$vms" | jq -r '.[] | "  \(.id)  \(.state // "?")  \(.hostname // "")"'
+    # The id was written down by hand once already and was wrong by six digits.
+    if ! printf '%s' "$vms" | jq -e 'map(.id|tostring) | index("2240793")' >/dev/null 2>&1; then
+      warn "VPS 2240793 is not in this account's VM list; check which account this is."
+    fi
   else
     warn "unexpected answer from /api/vps/v1/virtual-machines:"
     printf '  %s\n' "${vms:0:400}"
   fi
-  write_env HOSTINGER_VPS_ID "220793"
+  write_env HOSTINGER_VPS_ID "2240793"
   write_env HOSTINGER_TEMPLATE_ID "1226"
 fi
 
@@ -344,8 +353,23 @@ if [[ "$AUTHED" == 1 ]] && cat_json=$(hapi "/api/billing/v1/catalog?category=VPS
     warn "unexpected answer from the billing catalog:"
     printf '  %s\n' "${cat_json:0:400}"
   fi
-  ask HOSTINGER_PLAN_ID "Paste the KVM 2 price id whose period is 24 months:"
-  write_env HOSTINGER_PLAN_ID "$HOSTINGER_PLAN_ID"
+    two_year=$(printf '%s' "$cat_json" | jq -r '
+      [ .[] | select((.name // "") | test("KVM ?2"; "i")) | .prices[]
+        | select(.period_unit == "year" and .period == 2) ][0].id // empty' 2>/dev/null || true)
+    if [[ -n "$two_year" ]]; then
+      HOSTINGER_PLAN_ID="$two_year"
+      write_env HOSTINGER_PLAN_ID "$HOSTINGER_PLAN_ID"
+      say "24-month prepaid price id, selected from the catalog: ${two_year}"
+      note "That is the promo term this box was bought on; anything else bills at list."
+    else
+      warn "no 2-year KVM 2 price in the catalog; pick from the list above."
+      ask HOSTINGER_PLAN_ID "Paste the KVM 2 price id for the 24-month term:"
+      write_env HOSTINGER_PLAN_ID "$HOSTINGER_PLAN_ID"
+    fi
+    if ! printf '%s' "$cat_json" | jq -e --arg id "$HOSTINGER_PLAN_ID" \
+        '[.[].prices[].id] | index($id)' >/dev/null 2>&1; then
+      warn "${HOSTINGER_PLAN_ID} is not one of the catalog's price ids."
+    fi
 else
   warn "the catalog call failed; set HOSTINGER_PLAN_ID by hand later."
 fi

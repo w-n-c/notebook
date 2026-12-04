@@ -30,9 +30,9 @@ through a **subscription cancellation** (Hostinger's API has no VM delete), so
 `tofu destroy` is a billing event on a prepaid 24-month term; `data_center_id`
 and `password` are `ForceNew`, so a typo there plans that same cancellation plus
 a new purchase; and the purchase API takes a **price** id from `prices[]`
-(`hostingercom-vps-kvm2-usd-24m`), not the catalogue id, so read
+(`hostingercom-vps-kvm2-usd-2y`), not the catalogue id, so read
 `GET /api/billing/v1/catalog?category=VPS` before writing the resource. The box
-already exists, so it is adopted with `tofu import hostinger_vps.pds 220793` — an
+already exists, so it is adopted with `tofu import hostinger_vps.pds 2240793` — an
 `apply` first would buy a second KVM 2 at list price. All of this is **#05**,
 which blocks this ticket's first apply.
 
@@ -87,13 +87,14 @@ the order confirmation.
 
 | Fact | Value |
 | --- | --- |
-| VPS id | `220793` |
+| VPS id | `2240793` (`srv2240793.hstgr.cloud`; the `220793` first written down was a misread) |
 | IPv4 | `189.105.51.49` |
 | IPv6 | `2a02:4780:83:f129::1/48`, default route present — **the desktop has no IPv6**, so it is unreachable from home |
 | Data centre | `26` = **Paris**, confirmed by `ipinfo.io` (FR, Île-de-France) |
 | RTT from NYC | **91.18 ms** avg, 3/3 packets |
 | Template | `1226` = **NixOS 26.05** (kernel 6.18.65, `system.stateVersion = "26.05"`) |
 | Plan | KVM 2 — 2 cores, 7.9 GiB RAM, 100 GB, **no swap** |
+| Subscription | `16BWATVcrtUkK3wjj`, 2 years, $359.76 billed up front, `is_auto_renewed: true`, next charge 2028-11-20 |
 | Disk | ext4, single `sda1`, 99 GB, **1.8 GB used** |
 | Access | root SSH on port 22 with `~/.ssh/hostinger-1p`; `PermitRootLogin yes`, `PasswordAuthentication yes` (template defaults) |
 | OS hostname | `nixos` (the console FQDN `srv2240793.hstgr.cloud` is not the OS hostname) |
