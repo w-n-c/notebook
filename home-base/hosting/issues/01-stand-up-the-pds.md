@@ -74,3 +74,31 @@ is the last criterion on purpose.
       site's config holds the new DID as its one value.
 
 **Status:** `open`
+
+## Provisioned (2026-12-04)
+
+Bought and reachable; the facts below are measured on the box, not copied from
+the order confirmation.
+
+| Fact | Value |
+| --- | --- |
+| VPS id | `220793` |
+| IPv4 | `189.105.51.49` |
+| IPv6 | `2a02:4780:83:f129::1/48`, default route present — **the desktop has no IPv6**, so it is unreachable from home |
+| Data centre | `26` = **Paris**, confirmed by `ipinfo.io` (FR, Île-de-France) |
+| RTT from NYC | **91.18 ms** avg, 3/3 packets |
+| Template | `1226` = **NixOS 26.05** (kernel 6.18.65, `system.stateVersion = "26.05"`) |
+| Plan | KVM 2 — 2 cores, 7.9 GiB RAM, 100 GB, **no swap** |
+| Disk | ext4, single `sda1`, 99 GB, **1.8 GB used** |
+| Access | root SSH on port 22 with `~/.ssh/hostinger-1p`; `PermitRootLogin yes`, `PasswordAuthentication yes` (template defaults) |
+| OS hostname | `nixos` (the console FQDN `srv2240793.hstgr.cloud` is not the OS hostname) |
+| Nix | 2.34.9, no `experimental-features` line, `/etc/nixos/configuration.nix` is the 59-line default, no flake |
+
+Two consequences for the work: the 1.8 GB baseline confirms the store estimate
+(a bare NixOS closure), and `nixos-anywhere` will wipe a *working* NixOS rather
+than convert another distro — the friendliest case, and the fallback if the flake
+misbehaves is the template's own config.
+
+While it sits unmanaged: root password login is open on 22 with no firewall, and
+there is no swap. Both are template defaults and both get replaced by the flake.
+
