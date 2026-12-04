@@ -199,6 +199,11 @@ finish() {
 
 run_wizard() {
 
+# Fail loud, never silently: every command that dies under `set -e` names the
+# line and the command it was running.
+set -E
+trap 'rc=$?; printf "\n  %s⚠ aborted at line %s (exit %s) running: %s%s\n" "$YELLOW" "$LINENO" "$rc" "$BASH_COMMAND" "$RESET" >&2' ERR
+
 TOTAL_STAGES=8
 
 PDS_IPV4="189.105.51.49"
@@ -224,6 +229,34 @@ doh_a() {
     | jq -r '.Answer[]? | select(.type == 1) | .data' 2>/dev/null
 }
 
+# What people actually paste: the "Bearer " prefix from the docs, the quotes a
+# password manager adds, a trailing CR. None of it belongs in a header.
+sanitise_token() {
+  local v="${1//[$'\r\n\t']/}"
+  v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  v="${v#Bearer }"; v="${v#bearer }"
+  v="${v%\"}"; v="${v#\"}"; v="${v%\'}"; v="${v#\'}"
+  printf '%s' "${v// /}"
+}
+
+# A masked fingerprint, so a truncated paste is visible without the secret.
+token_fingerprint() {
+  local v="$1"
+  if (( ${#v} < 12 )); then
+    printf 'a %d-character token (suspiciously short)' "${#v}"
+    return
+  fi
+  printf '%s…%s (%d chars)' "${v:0:6}" "${v: -4}" "${#v}"
+}
+
+# The HTTP status for a GET, body discarded: 401 is a bad token, 403 is a token
+# without the VPS scope, 429 is the 90/min rate limit. Each needs a different reply.
+hapi_status() {
+  curl -sS --max-time 25 -o /dev/null -w '%{http_code}' \
+    -H "Authorization: Bearer ${HOSTINGER_API_TOKEN}" \
+    "https://developers.hostinger.com${1}" 2>/dev/null
+}
+
 banner "Home Base host: credentials and buckets"
 
 # ── 1 ────────────────────────────────────────────────────────────────────
@@ -234,36 +267,87 @@ step "Create an API token and name it 'home-base-terraform'."
 step "Give it a generous expiry (12 months): an expired token breaks deploys silently."
 step "Copy it. hPanel shows the token once."
 ask_secret HOSTINGER_API_TOKEN "Paste the API token:"
+HOSTINGER_API_TOKEN=$(sanitise_token "$HOSTINGER_API_TOKEN")
 write_env HOSTINGER_API_TOKEN "$HOSTINGER_API_TOKEN"
+say "read $(token_fingerprint "$HOSTINGER_API_TOKEN")"
 
-say "Checking it against your account…"
-if dc=$(hapi /api/vps/v1/data-centers 2>/dev/null) && [[ -n "$dc" ]]; then
-  printf '  %s%-4s %-28s %s%s\n' "$DIM" "id" "data centre" "city/country" "$RESET"
-  printf '%s' "$dc" | jq -r '(.data // .) | .[] | "  \(.id|tostring)  \(.name)  \(.city // "") \(.country // "")"' 2>/dev/null | head -20
-  dc_name=$(printf '%s' "$dc" | jq -r '(.data // .) | .[] | select(.id == 26) | .name' 2>/dev/null | head -1)
-  [[ -n "$dc_name" ]] && say "id 26 is ${dc_name} — the box you bought." \
-                      || warn "id 26 not in the list; confirm your data centre id by hand."
-  write_env HOSTINGER_DC_ID "26"
-  [[ -n "$dc_name" ]] && write_env HOSTINGER_DC_NAME "$dc_name"
+# Prove the credential before anything is built on it. The status code names the
+# cause; the retry loop exists because tokens are shown once and pasted by hand.
+AUTHED=0
+attempt=0
+while :; do
+  attempt=$((attempt + 1))
+  say "Checking it against your account…"
+  status=$(hapi_status /api/vps/v1/data-centers || echo 000)
+  case "$status" in
+    200) say "✓ the API accepts the token."; AUTHED=1; break ;;
+    401) warn "HTTP 401: this token is not valid." ;;
+    403) warn "HTTP 403: the token is valid but lacks VPS permission." ;;
+    429) warn "HTTP 429: rate limited (90 requests a minute per user)." ;;
+    000) warn "no HTTP response: network, DNS, or a proxy in the way." ;;
+    *)   warn "unexpected HTTP ${status}." ;;
+  esac
+  if (( attempt >= 3 )); then
+    warn "three attempts; continuing without the Hostinger facts."
+    note "Fix HOSTINGER_API_TOKEN in ${ENV_FILE} and re-run this stage later."
+    break
+  fi
+  note "401 causes, most likely first: pasted with the 'Bearer ' prefix, a"
+  note "partial copy (hPanel shows a token once), an expired token, or a token"
+  note "from a different Hostinger account than the one holding the VPS."
+  ask_secret HOSTINGER_API_TOKEN "Paste the token again (Ctrl-C to stop):"
+  HOSTINGER_API_TOKEN=$(sanitise_token "$HOSTINGER_API_TOKEN")
+  write_env HOSTINGER_API_TOKEN "$HOSTINGER_API_TOKEN"
+  say "read $(token_fingerprint "$HOSTINGER_API_TOKEN")"
+done
+
+if [[ "$AUTHED" == 1 ]] && dc=$(hapi /api/vps/v1/data-centers 2>&1); then
+  if printf '%s' "$dc" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    printf '  %s%-5s %-22s %s%s\n' "$DIM" "id" "data centre" "city, country" "$RESET"
+    printf '%s' "$dc" | jq -r '.[] | "  \(.id|tostring)  \(.name)  \(.city // "") \(.country // "")"'
+    dc_name=$(printf '%s' "$dc" | jq -r '.[] | select((.id|tostring) == "26") | .name' | head -1 || true)
+    write_env HOSTINGER_DC_ID "26"
+    if [[ -n "$dc_name" ]]; then
+      write_env HOSTINGER_DC_NAME "$dc_name"
+      say "id 26 is ${dc_name} — the box you bought."
+    else
+      warn "id 26 is not in that list; check the ids above before trusting the DC."
+    fi
+  else
+    warn "unexpected answer from /api/vps/v1/data-centers:"
+    printf '  %s\n' "${dc:0:400}"
+  fi
 else
-  warn "could not read data centres — token rejected, rate-limited, or no VPS scope."
+  warn "the API call itself failed (network, or curl could not connect)."
 fi
 
-if vms=$(hapi /api/vps/v1/virtual-machines 2>/dev/null); then
-  printf '%s' "$vms" | jq -r '(.data // .) | .[] | "  \(.id)  \(.state // "?")  \(.hostname // "")"' 2>/dev/null | head -5
+if [[ "$AUTHED" == 1 ]] && vms=$(hapi /api/vps/v1/virtual-machines 2>&1); then
+  if printf '%s' "$vms" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    printf '%s' "$vms" | jq -r '.[] | "  \(.id)  \(.state // "?")  \(.hostname // "")"'
+  else
+    warn "unexpected answer from /api/vps/v1/virtual-machines:"
+    printf '  %s\n' "${vms:0:400}"
+  fi
   write_env HOSTINGER_VPS_ID "220793"
   write_env HOSTINGER_TEMPLATE_ID "1226"
 fi
 
 say "Now the plan id. The price depends on the term, so the 24-month KVM 2 is a"
 say "different catalog item from the monthly one."
-if cat_json=$(hapi "/api/billing/v1/catalog?category=VPS" 2>/dev/null); then
-  printf '%s' "$cat_json" | jq -r '(.data // .) | .[] | select(.name | test("KVM 2"; "i"))
-    | "  \(.id)\n     \(.name) — \(.metadata.term // .metadata.period // "term?") — \(.metadata.price // .price // "?")"' 2>/dev/null | head -20
-  ask HOSTINGER_PLAN_ID "Paste the KVM 2 plan id whose term is 24 months:"
+if [[ "$AUTHED" == 1 ]] && cat_json=$(hapi "/api/billing/v1/catalog?category=VPS" 2>&1); then
+  if printf '%s' "$cat_json" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    printf '%s' "$cat_json" | jq -r '.[] | select((.name // "") | test("KVM ?2"; "i"))
+      | .prices[]
+      | "  \(.id)\n     \(.name) — \(.currency) \(.price / 100) / \(.period) \(.period_unit)"'
+    say "The purchase API wants the PRICE id (…-usd-1m), not the catalog id."
+  else
+    warn "unexpected answer from the billing catalog:"
+    printf '  %s\n' "${cat_json:0:400}"
+  fi
+  ask HOSTINGER_PLAN_ID "Paste the KVM 2 price id whose period is 24 months:"
   write_env HOSTINGER_PLAN_ID "$HOSTINGER_PLAN_ID"
 else
-  warn "could not read the billing catalog; set HOSTINGER_PLAN_ID by hand later."
+  warn "the catalog call failed; set HOSTINGER_PLAN_ID by hand later."
 fi
 
 # ── 2 ────────────────────────────────────────────────────────────────────
@@ -278,12 +362,12 @@ ask_secret CLOUDFLARE_API_TOKEN "Paste the Cloudflare API token:"
 write_env CLOUDFLARE_API_TOKEN "$CLOUDFLARE_API_TOKEN"
 
 say "Verifying the token and reading your ids…"
-if verify=$(capi /user/tokens/verify 2>/dev/null); then
-  status=$(printf '%s' "$verify" | jq -r '.result.status // .messages[0].message // "unknown"' 2>/dev/null)
-  say "token status: ${status}"
+if verify=$(capi /user/tokens/verify 2>&1); then
+  status=$(printf '%s' "$verify" | jq -r '.result.status // .messages[0].message // "unknown"' 2>/dev/null || true)
+  say "token status: ${status:-unknown}"
 fi
-if zones=$(capi "/zones?name=${ZONE_NAME}" 2>/dev/null); then
-  CLOUDFLARE_ZONE_ID=$(printf '%s' "$zones" | jq -r '.result[0].id // empty' 2>/dev/null)
+if zones=$(capi "/zones?name=${ZONE_NAME}" 2>&1); then
+  CLOUDFLARE_ZONE_ID=$(printf '%s' "$zones" | jq -r '.result[0].id // empty' 2>/dev/null || true)
   if [[ -n "$CLOUDFLARE_ZONE_ID" ]]; then
     write_env CLOUDFLARE_ZONE_ID "$CLOUDFLARE_ZONE_ID"
     say "zone ${ZONE_NAME}: ${CLOUDFLARE_ZONE_ID}"
@@ -291,8 +375,8 @@ if zones=$(capi "/zones?name=${ZONE_NAME}" 2>/dev/null); then
     warn "the token cannot see ${ZONE_NAME}; re-check Zone Resources."
   fi
 fi
-if accounts=$(capi "/accounts" 2>/dev/null); then
-  CLOUDFLARE_ACCOUNT_ID=$(printf '%s' "$accounts" | jq -r '.result[0].id // empty' 2>/dev/null)
+if accounts=$(capi "/accounts" 2>&1); then
+  CLOUDFLARE_ACCOUNT_ID=$(printf '%s' "$accounts" | jq -r '.result[0].id // empty' 2>/dev/null || true)
   if [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
     write_env CLOUDFLARE_ACCOUNT_ID "$CLOUDFLARE_ACCOUNT_ID"
     write_env R2_ENDPOINT "https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -305,9 +389,9 @@ stage "Cloudflare: the pds A record"
 say "Grey cloud (DNS only) — the orange cloud cannot carry SSH, and its 100 MB"
 say "upload cap is below the PDS's own 300 MB blob limit (ADR 0015)."
 if [[ -n "${CLOUDFLARE_ZONE_ID:-}" ]]; then
-  recs=$(capi "/zones/${CLOUDFLARE_ZONE_ID}/dns_records?type=A&name=${PDS_HOST}" 2>/dev/null)
-  rec_id=$(printf '%s' "$recs" | jq -r '.result[0].id // empty' 2>/dev/null)
-  rec_ip=$(printf '%s' "$recs" | jq -r '.result[0].content // empty' 2>/dev/null)
+  recs=$(capi "/zones/${CLOUDFLARE_ZONE_ID}/dns_records?type=A&name=${PDS_HOST}" 2>&1 || true)
+  rec_id=$(printf '%s' "$recs" | jq -r '.result[0].id // empty' 2>/dev/null || true)
+  rec_ip=$(printf '%s' "$recs" | jq -r '.result[0].content // empty' 2>/dev/null || true)
   if [[ "$rec_ip" == "$PDS_IPV4" ]]; then
     say "${PDS_HOST} already points at ${PDS_IPV4}."
   elif [[ -n "$rec_id" ]]; then
@@ -405,7 +489,7 @@ if command -v rclone >/dev/null 2>&1; then
     say "✓ the keys reach R2."
   else
     warn "rclone could not list buckets. Check the keys cover pds-blobs and pds-backups."
-    printf '%s\n' "$listing" | sed 's/^/  /' | head -5
+    printf '  %s\n' "${listing:0:400}"
   fi
 else
   warn "rclone not installed; install it before the spike, which needs 'rclone ls'."

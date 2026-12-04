@@ -25,16 +25,21 @@ wizard (`/wizard`) is the right tool for those human-only steps.
 **Settled: the provisioning seam.** Terranix → OpenTofu creates the VPS and the
 DNS records; the R2 bucket holding OpenTofu state is made by hand once, before
 the first `apply`. `nixos-anywhere` then installs over Hostinger's NixOS template,
-and `deploy-rs` converges it. Two traps the ADR records: the resource destroys
-through a subscription cancellation, so `tofu destroy` is a billing event on a
-prepaid 24-month term; and the plan identifier encodes that term, so the promo
-price is a different catalog item from the monthly plan — read
-`GET /api/billing/v1/catalog?category=VPS` before writing the resource.
+and `deploy-rs` converges it. Three traps the ADR records: the resource destroys
+through a **subscription cancellation** (Hostinger's API has no VM delete), so
+`tofu destroy` is a billing event on a prepaid 24-month term; `data_center_id`
+and `password` are `ForceNew`, so a typo there plans that same cancellation plus
+a new purchase; and the purchase API takes a **price** id from `prices[]`
+(`hostingercom-vps-kvm2-usd-24m`), not the catalogue id, so read
+`GET /api/billing/v1/catalog?category=VPS` before writing the resource. The box
+already exists, so it is adopted with `tofu import hostinger_vps.pds 220793` — an
+`apply` first would buy a second KVM 2 at list price. All of this is **#05**,
+which blocks this ticket's first apply.
 
 **Decision left to the owner:** none beyond ADR 0015; the real-account migration
 is the last criterion on purpose.
 
-**Blocking Edges:** Blocks site deployment.
+**Blocking Edges:** Blocked by #05 for the first `apply`; blocks site deployment.
 **Blocks:** #02, data-feeds/04, data-feeds/05, data-feeds/06, data-feeds/07.
 
 **Acceptance Criteria:**
