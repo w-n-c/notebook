@@ -1,9 +1,9 @@
 # 01 — Stand Up the PDS
 
 **What to build:** a self-hosted atproto PDS (Tranquil) for the owner's account on
-one OVHcloud VPS declared in `infra/`, with Postgres on the host, blobs in R2, and
-a backup that has been restored once. Decisions are fixed in ADR 0015; this ticket
-is the work.
+one Hostinger KVM 2 VPS in Paris, declared in `infra/`, with Postgres on the host,
+blobs in R2, and a backup that has been restored once. Decisions are fixed in ADR
+0015; this ticket is the work.
 
 **Why now:** the PDS is the source of truth for entity records (ADR 0014) and it
 blocks the knot, CI and site deployment, not only the feeds.
@@ -17,14 +17,19 @@ blocks the knot, CI and site deployment, not only the feeds.
 
 **Prerequisites outside this ticket:** the sops-nix secret root (an age key and a
 `.sops.yaml`) is being set up on a separate thread; this ticket cannot render any
-secret until it exists. Also an OVH account and API credentials, a Cloudflare API
-token limited to `Zone.DNS:Edit` on `newell.codes`, and two R2 buckets (blobs and
-backups); a wizard (`/wizard`) is the right tool for those human-only steps.
+secret until it exists. Also a Hostinger account with an API token (the official
+OpenTofu provider creates the box from it), a Cloudflare API token limited to
+`Zone.DNS:Edit` on `newell.codes`, and two R2 buckets (blobs and backups); a
+wizard (`/wizard`) is the right tool for those human-only steps.
 
-**Open decision:** the provisioning seam. Either create the VPS and DNS records by
-hand and let `infra/` carry the host only, or provision them with Terranix and
-OpenTofu from the start (R2 holds the state, so the state bucket is created by
-hand first). Settle this before the first AC is attempted.
+**Settled: the provisioning seam.** Terranix → OpenTofu creates the VPS and the
+DNS records; the R2 bucket holding OpenTofu state is made by hand once, before
+the first `apply`. `nixos-anywhere` then installs over Hostinger's NixOS template,
+and `deploy-rs` converges it. Two traps the ADR records: the resource destroys
+through a subscription cancellation, so `tofu destroy` is a billing event on a
+prepaid 24-month term; and the plan identifier encodes that term, so the promo
+price is a different catalog item from the monthly plan — read
+`GET /api/billing/v1/catalog?category=VPS` before writing the resource.
 
 **Decision left to the owner:** none beyond ADR 0015; the real-account migration
 is the last criterion on purpose.
@@ -50,9 +55,9 @@ is the last criterion on purpose.
       firehose is being crawled.
 - [ ] A blob uploaded through the PDS exists as an object in the R2 blob bucket
       (`rclone ls`), and the bucket has versioning on.
-- [ ] The host is declared in `infra/` and `nix build` of its system closure
-      succeeds; a `deploy-rs` run converges it from a clean `nixos-anywhere`
-      install.
+- [ ] The host is declared in `infra/`, created by `tofu apply` rather than in
+      hPanel, and `nix build` of its system closure succeeds; a `deploy-rs` run
+      converges it from a clean `nixos-anywhere` install.
 - [ ] After a deploy and a week of idle running, `free -m` on the host shows PDS
       plus Postgres plus Caddy using under 1.5 GB, and `df -h /` shows under 10 GB
       used, with garbage collection and a generation limit configured.
