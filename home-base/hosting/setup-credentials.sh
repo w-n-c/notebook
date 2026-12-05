@@ -487,17 +487,35 @@ fi
 
 # ── 5 ────────────────────────────────────────────────────────────────────
 stage "R2: S3 credentials for the PDS"
-say "Tranquil speaks S3; these are the keys it uses for blobs. Scope them to the"
-say "two PDS buckets, not the state bucket."
+say "Two different things both get called an R2 \"token\", and only one is for S3:"
+step "an R2 API token becomes an S3 Access Key ID + Secret Access Key — this is"
+step "what Tranquil and pgBackRest use, against the S3 endpoint."
+step "a Cloudflare API token is for the Cloudflare REST API (DNS, bucket admin)"
+step "and cannot talk S3. The one from stage 2 stays in CLOUDFLARE_API_TOKEN."
 open_url "https://dash.cloudflare.com/?to=/:account/r2/api-tokens"
 step "Create API token → permission 'Object Read & Write'."
 step "Specify buckets: pds-blobs and pds-backups only."
 step "Create → copy the Access Key ID and the Secret Access Key."
-step "Also copy the endpoint shown: https://<account id>.r2.cloudflarestorage.com"
 ask_secret R2_ACCESS_KEY_ID "Paste the R2 Access Key ID:"
 ask_secret R2_SECRET_ACCESS_KEY "Paste the R2 Secret Access Key:"
 write_env R2_ACCESS_KEY_ID "$R2_ACCESS_KEY_ID"
 write_env R2_SECRET_ACCESS_KEY "$R2_SECRET_ACCESS_KEY"
+
+say "Now the endpoint, which is not a token and not interchangeable. The same page"
+say "shows it. For a bucket in a jurisdiction it carries that jurisdiction —"
+say "https://<account>.eu.r2.cloudflarestorage.com — and the plain endpoint cannot"
+say "see those buckets at all."
+ask R2_ENDPOINT "Paste the S3 endpoint exactly as R2 shows it:"
+if [[ "$R2_ENDPOINT" =~ ^https://[a-z0-9]+\.(eu\.|fedramp\.)?r2\.cloudflarestorage\.com$ ]]; then
+  write_env R2_ENDPOINT "$R2_ENDPOINT"
+  case "$R2_ENDPOINT" in
+    *.eu.*) say "✓ EU jurisdiction endpoint — the buckets must live in the EU." ;;
+    *) say "✓ default endpoint." ;;
+  esac
+else
+  warn "'${R2_ENDPOINT}' does not look like an R2 S3 endpoint; keeping it as given."
+  write_env R2_ENDPOINT "$R2_ENDPOINT"
+fi
 
 say "Proving the keys can list the buckets (this is hosting/01's rclone step)…"
 if command -v rclone >/dev/null 2>&1; then
