@@ -39,7 +39,8 @@ which blocks this ticket's first apply.
 **Decision left to the owner:** none beyond ADR 0015; the real-account migration
 is the last criterion on purpose.
 
-**Blocking Edges:** Blocked by #05 for the first `apply`; blocks site deployment.
+**Blocking Edges:** Blocked by #05 for the first `apply` and by #06 before this
+closes; blocks site deployment.
 **Blocks:** #02, data-feeds/04, data-feeds/05, data-feeds/06, data-feeds/07.
 
 **Acceptance Criteria:**
@@ -61,7 +62,8 @@ is the last criterion on purpose.
       (`com.atproto.sync.getRepoStatus` against a public relay), proving the
       firehose is being crawled.
 - [ ] A blob uploaded through the PDS exists as an object in the R2 blob bucket
-      (`rclone ls`), and the bucket has versioning on.
+      (`rclone ls`), and #06's backup copy of it has landed in `pds-backups`
+      (R2 cannot version a bucket, so the copy is the backup).
 - [ ] The host is declared in `infra/`, created by `tofu apply` rather than in
       hPanel, and `nix build` of its system closure succeeds; a `deploy-rs` run
       converges it from a clean `nixos-anywhere` install.

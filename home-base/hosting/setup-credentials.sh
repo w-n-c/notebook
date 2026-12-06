@@ -501,17 +501,18 @@ ask_secret R2_SECRET_ACCESS_KEY "Paste the R2 Secret Access Key:"
 write_env R2_ACCESS_KEY_ID "$R2_ACCESS_KEY_ID"
 write_env R2_SECRET_ACCESS_KEY "$R2_SECRET_ACCESS_KEY"
 
-say "Now the endpoint, which is not a token and not interchangeable. The same page"
-say "shows it. For a bucket in a jurisdiction it carries that jurisdiction —"
-say "https://<account>.eu.r2.cloudflarestorage.com — and the plain endpoint cannot"
-say "see those buckets at all."
+say "Now the endpoint, which is not a token. The same page shows it. Normally it is"
+say "the plain one, https://<account>.r2.cloudflarestorage.com — a location hint like"
+say "Eastern Europe does not change it. Only a jurisdiction does (eu, fedramp, us),"
+say "and then the plain endpoint cannot see the bucket at all."
 ask R2_ENDPOINT "Paste the S3 endpoint exactly as R2 shows it:"
-if [[ "$R2_ENDPOINT" =~ ^https://[a-z0-9]+\.(eu\.|fedramp\.)?r2\.cloudflarestorage\.com$ ]]; then
+if [[ "$R2_ENDPOINT" =~ ^https://[a-z0-9]+\.((eu|fedramp|us)\.)?r2\.cloudflarestorage\.com$ ]]; then
   write_env R2_ENDPOINT "$R2_ENDPOINT"
-  case "$R2_ENDPOINT" in
-    *.eu.*) say "✓ EU jurisdiction endpoint — the buckets must live in the EU." ;;
-    *) say "✓ default endpoint." ;;
-  esac
+  if [[ "$R2_ENDPOINT" =~ \.(eu|fedramp|us)\.r2\. ]]; then
+    say "✓ jurisdiction endpoint — those buckets live in that jurisdiction."
+  else
+    say "✓ default endpoint."
+  fi
 else
   warn "'${R2_ENDPOINT}' does not look like an R2 S3 endpoint; keeping it as given."
   write_env R2_ENDPOINT "$R2_ENDPOINT"
