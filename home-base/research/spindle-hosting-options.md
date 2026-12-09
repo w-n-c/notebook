@@ -2,13 +2,14 @@
 
 **Decided (2026-12-09).** Two constraints rule most of this note out:
 - **No spindles hosted by others.** CI runs only on infrastructure the owner runs. Tangled's free hosted spindle is not an option, and this note no longer evaluates it.
-- **The workstation (`alice`) is never reachable from the internet.** No tunnel, port forward or DDNS pointing at it. A spindle on `alice` is therefore an `executor` that dials out to a `mill` (§7, "Optional later"), or, if Tailscale works, a tailnet-only standalone spindle. Both are spikes in `hosting/03`.
+- **Chosen design:** a standalone spindle on `alice`, reached through a **Cloudflare Tunnel** (`cloudflared` dials out; no inbound port, no port forward, no DDNS). The owner chose the tunnel over a mill/executor split or Tailscale, because those need more change for the same result. The earlier "alice is never reachable" constraint is dropped: the tunnel gives `alice`'s spindle a public HTTPS hostname, and admission stays `closed` (owner only).
+- **Rejected:** a `mill` on the VPS plus an `executor` on `alice` (the mill would hold the CI secrets on the VPS), and a tailnet-only spindle (needs `SPINDLE_DEV`). Both are kept in §7 as fallbacks.
 
 Spindle admission defaults to `closed` ("serves admins and the allow-list"; the owner is always an admin), so a spindle serves only its owner's repos unless `SPINDLE_SERVER_ADMISSION=open` is set (https://tangled.org/docs/reference/spindle-config/).
 
 **Verdict**
 1. ~~A free hosted spindle.~~ Removed: see Decided above.
-2. ~~Cloudflare Tunnel to a home spindle.~~ Ruled out by "never reachable". Under knot2 the knot POSTs to the spindle over HTTPS, so a standalone spindle needs a stable hostname the knot can reach; that is why `alice` runs as an outbound-dialing executor instead.
+2. **Chosen:** Cloudflare Tunnel to the spindle on `alice`. Under knot2 the knot POSTs to the spindle over HTTPS, so the spindle needs a stable public hostname; the tunnel provides it without opening a port.
 3. Cloudflare **Workers Builds** is a poor fit. It builds only from GitHub, GitLab or Artifacts, never from a Tangled knot, and it doesn't run `.tangled/workflows`.
 4. A sleeping desktop is survivable for short gaps. knot2 keeps a persistent outbox, retries with backoff and keeps events for up to 3 days. Its hard-failure cap is ambiguous (see §5).
 5. The most robust setup is a spindle on the same VPS as the knot, with the desktop optionally added later as an outbound-dialing executor.
@@ -37,7 +38,7 @@ Several cited docs pages describe the new knot2 / `org.tangled.*` generation (th
 - **Fetching from your knot.**
   - The spindle fetches over the knot's public HTTPS clone URL: "The fetch uses the repository's HTTPS clone URL on its knot." (https://tangled.org/docs/spindles/workflows/)
   - The spindle refuses private or special-purpose addresses for user-influenced fetches (https://tangled.org/pnm.tf/tangled/blob/84a848decd60d3f0f1a6b96a4f0b642e389c5bfb/spindle/netguard/netguard.go). Your VPS knot has a public IP, so that's fine.
-  - `SPINDLE_DEV` "allows plain HTTP and private-network addresses for knots, webhooks, clones and backfill" (spindle-config). A tailnet-only standalone spindle would need it, which is a reason to prefer the executor design.
+  - `SPINDLE_DEV` "allows plain HTTP and private-network addresses for knots, webhooks, clones and backfill" (spindle-config). A tailnet-only standalone spindle would need it, which is why that option was rejected.
 
 ## 2. Home spindle: what must be reachable
 
@@ -77,9 +78,11 @@ Several cited docs pages describe the new knot2 / `org.tangled.*` generation (th
 
 ## 4. Dynamic DNS without a tunnel
 
-Removed: ruled out by "the workstation is never reachable from the internet".
+Removed: the tunnel makes the port forward and DDNS unnecessary, and they would expose the home IP.
 
 ## 5. Uptime: what happens when the desktop sleeps
+
+**Owner's call (2026-12-09): not an issue.** By the time the owner develops on a workstation other than `alice`, the knot will no longer be on `alice`. Kept below for reference.
 
 - **The knot queues and retries.** knot2 has a persistent per-spindle outbox, written to `spindle-outbox.json` (https://tangled.org/tangled.org/core/raw/master/knot2/crates/knot-xrpc/src/outbox.rs). The defaults:
   - Backoff 1s doubling to a 60s cap.
@@ -109,19 +112,19 @@ Removed: ruled out by "the workstation is never reachable from the internet".
 | Option | Cost | Uptime | Setup effort | Survives laptop closing? | Verdict |
 |---|---|---|---|---|---|
 | ~~Hosted spindle (Tangled)~~ | | | | | **Ruled out:** hosted by others. |
-| ~~Home desktop + Cloudflare Tunnel~~ | | | | | **Ruled out:** makes the workstation reachable. |
-| ~~Home desktop + port forward + DDNS~~ | | | | | **Ruled out:** same. |
-| Home desktop as `executor` dialing a `mill` on the VPS | Free | Mill: same as the knot. Executor: only while the desktop is awake | Medium: two roles, a mill token, `wss://` to the VPS | Yes | **Candidate.** `alice` has no inbound exposure. Costs: the mill is a spindle on the VPS, so the spindle's stored secrets live there. Spike in `hosting/03`. |
-| Home desktop, standalone, tailnet-only | Free | Only while awake | Needs Tailscale and `SPINDLE_DEV` for private addresses | Yes | **Candidate, weaker.** Unverified whether Tangled's web app must reach the spindle too. |
+| Home desktop + Cloudflare Tunnel | Free (Cloudflare + your electricity) | Only while desktop is awake | Medium: `microvm` or Docker, key, DID, `cloudflared`, systemd | Yes | **Chosen.** Keep the desktop awake or accept the ≤ 3-day knot queue (§5). Spike in `hosting/03`. |
+| ~~Home desktop + port forward + DDNS~~ | | | | | **Ruled out:** the tunnel is strictly easier and hides the home IP. |
+| Home desktop as `executor` dialing a `mill` on the VPS | Free | Mill: same as the knot. Executor: only while the desktop is awake | Medium: two roles, a mill token, `wss://` to the VPS | Yes | **Fallback.** Nothing inbound to `alice`, but the mill holds the CI secrets on the VPS. |
+| Home desktop, standalone, tailnet-only | Free | Only while awake | Needs Tailscale and `SPINDLE_DEV` for private addresses | Yes | **Rejected.** More change than the tunnel. |
 | Spindle on the VPS next to the knot | VPS cost (extra CPU/RAM for Playwright) | Same as the knot | Medium: same as home, but a public IP and no tunnel | Yes | **Fallback.** Docker + `nixery` needs no KVM. Needs enough RAM (6 GiB default container cap). |
 | Cloudflare Workers Builds | Free tier: 3,000 min/month | Cloudflare | Needs GitHub/GitLab mirror | Yes | **Not suitable** as the Tangled CI. Only useful as a deploy step. |
 
 **Suggested path:**
-1. Spike the mill on the VPS plus an `executor` on `alice` (`microvm` engine; Docker/`nixery` as the fallback engine). Confirm Playwright fits and the workflow timeout is set.
-2. If the executor works, deploy from CI with the deploy credentials as spindle secrets.
-3. If it doesn't, run a standalone spindle on the VPS.
+1. Spike a standalone spindle on `alice` behind a Cloudflare Tunnel (`microvm` engine; Docker/`nixery` as the fallback engine). Confirm Playwright fits and the workflow timeout is set.
+2. If it works, deploy from CI with the deploy credentials as spindle secrets.
+3. If it doesn't, run a standalone spindle on the VPS, or the mill/executor split.
 
-**Optional later:** the config docs describe `SPINDLE_ROLE=executor` ("dials a mill and runs jobs"; the VPS spindle is the `mill`). The desktop dials out, so it needs no tunnel. The executor buffers events in an outbox and replays on reconnect (https://tangled.org/willdot.net/core/blob/b61aa17914a218636fbf6dc6ee13a47f0e360865/spindle/mill/executor/outbox.go). Behaviour when the executor is offline is not documented.
+**Fallback detail:** the config docs describe `SPINDLE_ROLE=executor` ("dials a mill and runs jobs"; the VPS spindle is the `mill`). The desktop dials out, so it needs no tunnel. The executor buffers events in an outbox and replays on reconnect (https://tangled.org/willdot.net/core/blob/b61aa17914a218636fbf6dc6ee13a47f0e360865/spindle/mill/executor/outbox.go). Behaviour when the executor is offline is not documented.
 
 ## Gaps / uncertain
 - Exact `give_up_after` versus `max_age` semantics when the spindle is wholly unreachable. I read only part of the outbox patch.
