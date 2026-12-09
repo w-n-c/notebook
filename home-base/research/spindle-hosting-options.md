@@ -1,8 +1,14 @@
 # Spindle hosting options for a self-hosted Tangled knot
 
+**Decided (2026-12-09).** Two constraints rule most of this note out:
+- **No spindles hosted by others.** CI runs only on infrastructure the owner runs. Tangled's free hosted spindle is not an option, and this note no longer evaluates it.
+- **The workstation (`alice`) is never reachable from the internet.** No tunnel, port forward or DDNS pointing at it. A spindle on `alice` is therefore an `executor` that dials out to a `mill` (§7, "Optional later"), or, if Tailscale works, a tailnet-only standalone spindle. Both are spikes in `hosting/03`.
+
+Spindle admission defaults to `closed` ("serves admins and the allow-list"; the owner is always an admin), so a spindle serves only its owner's repos unless `SPINDLE_SERVER_ADMISSION=open` is set (https://tangled.org/docs/reference/spindle-config/).
+
 **Verdict**
-1. A free hosted spindle exists: Tangled operates it for all users and promises "always a free tier", but with no published SLA, quotas or concurrency. Try it first, because it costs nothing and needs no setup.
-2. Your Cloudflare idea works, but as **Cloudflare Tunnel**, not as Containers or Workers Builds. Under knot2 the knot POSTs to the spindle over HTTPS, so a home spindle needs a stable public HTTPS hostname. A tunnel gives you that without dynamic DNS or open ports.
+1. ~~A free hosted spindle.~~ Removed: see Decided above.
+2. ~~Cloudflare Tunnel to a home spindle.~~ Ruled out by "never reachable". Under knot2 the knot POSTs to the spindle over HTTPS, so a standalone spindle needs a stable hostname the knot can reach; that is why `alice` runs as an outbound-dialing executor instead.
 3. Cloudflare **Workers Builds** is a poor fit. It builds only from GitHub, GitLab or Artifacts, never from a Tangled knot, and it doesn't run `.tangled/workflows`.
 4. A sleeping desktop is survivable for short gaps. knot2 keeps a persistent outbox, retries with backoff and keeps events for up to 3 days. Its hard-failure cap is ambiguous (see §5).
 5. The most robust setup is a spindle on the same VPS as the knot, with the desktop optionally added later as an outbound-dialing executor.
@@ -11,11 +17,10 @@ Several cited docs pages describe the new knot2 / `org.tangled.*` generation (th
 
 ---
 
-## 1. Hosted spindle: operator and terms
+## 1. Spindle terms: selection, secrets, engines
 
-- **Operator and cost.** Tangled itself runs it.
-  - Quote: "All Tangled users have access to our hosted spindle instance, free of charge. … We can't promise we won't charge for it at some point but there will always be a free tier." (https://tangled.org/blog/ci/, footnote 3.)
-  - The docs say the same: "You can use Tangled's hosted spindle or run your own." (https://tangled.org/docs/spindles/)
+(The hosted-instance material that was here is removed; see Decided.)
+
 - **Selection.** A repo picks its spindle under Settings → Pipelines. "The repository's `org.tangled.repo.manifest` record names its spindle. When you pick a spindle in Settings → Pipelines, the manifest changes, and that spindle starts to serve the repository." (https://tangled.org/docs/spindles/)
 - **Secrets are supported.**
   - Added in Settings → Pipelines → Secrets and stored on the spindle: "Secrets are stored on the repository's spindle." (https://tangled.org/docs/spindles/secrets/)
@@ -25,21 +30,14 @@ Several cited docs pages describe the new knot2 / `org.tangled.*` generation (th
     - "Secrets live on one spindle and are non-transferrable" (re-add them if you switch spindles).
     - Names are 1–50 characters; values are up to 4096.
     - Fork and PR runs from non-collaborators get no secrets.
-  - The hosted instance stores secrets in OpenBao: "The hosted, flagship instance … uses OpenBao" (https://tangled.org/blog/ci/).
 - **Engines.** The docs list `nixery`, `microvm` and `namespace`. They add: "Which engines and images exist depends on the spindle operator." (https://tangled.org/docs/spindles/engines/)
-  - That `engine: nixery` runs on the hosted spindle is evidenced only by the 2025 blog and by the public infra config (`SPINDLE_NIXERY_*`). Tangled doesn't state the current hosted engine list.
-  - That `microvm` runs on hosted is likely but **not confirmed**. Hosted runs as `role = "mill"` with executors (https://tangled.org/tangled.org/infra/raw/master/hosts/spindle-hel/services/spindle.nix).
-- **Limits, from the defaults and the old hosted config (the current hosted values are unpublished).**
-  - Workflow timeout: default `5m` ("The whole workflow, including time spent waiting for a free slot, must finish within the spindle's workflow timeout", https://tangled.org/docs/spindles/workflows/). The old hosted config set `workflowTimeout = "15m"`, `maxJobCount = 4`, `maxConcurrentWorkflows = 8` (https://tangled.org/tangled.org/infra/blob/10b6803d6293bbd702a901ea73073e3a52a17dac/hosts/spindle-hel/services/spindle.nix).
+- **Limits (self-hosted defaults).**
+  - Workflow timeout: default `5m` ("The whole workflow, including time spent waiting for a free slot, must finish within the spindle's workflow timeout", https://tangled.org/docs/spindles/workflows/). Your gate (bun install, build and Playwright) will probably need more; set it explicitly.
   - Per-container memory: default 6144 MiB. Pipelines at once: default 2. (https://tangled.org/docs/reference/spindle-config/)
-  - Per-user and per-repo quotas exist for concurrent workflows, vCPU, memory, disk, cache (default 5120 MiB/user) and `CI_MINUTES_MONTHLY`. Hosted values aren't published.
-  - Users have hit timeouts on the hosted spindle. One issue says "almost every CI run takes 15+ mins … gets cancelled due to time limits … The time limits have been increased" (https://tangled.org/matrixfurry.com/homebrew-xr/issues/20).
-  - Your gate (bun install, build and Playwright) will probably need more than 5 minutes. Check the hosted timeout empirically.
-- **Hosted spindle with a self-hosted knot.** Not explicitly documented; plausible from the design.
+- **Fetching from your knot.**
   - The spindle fetches over the knot's public HTTPS clone URL: "The fetch uses the repository's HTTPS clone URL on its knot." (https://tangled.org/docs/spindles/workflows/)
-  - Tangled's blog says you can "host code on your own servers and still collaborate seamlessly" (https://tangled.org/blog/forge/).
   - The spindle refuses private or special-purpose addresses for user-influenced fetches (https://tangled.org/pnm.tf/tangled/blob/84a848decd60d3f0f1a6b96a4f0b642e389c5bfb/spindle/netguard/netguard.go). Your VPS knot has a public IP, so that's fine.
-  - Admission on the flagship instance isn't stated. It can be `closed` (allow-list) or `open`: "`closed` serves admins and the allow-list, `open` serves anyone who is not banned." Test it by selecting it in Settings.
+  - `SPINDLE_DEV` "allows plain HTTP and private-network addresses for knots, webhooks, clones and backfill" (spindle-config). A tailnet-only standalone spindle would need it, which is a reason to prefer the executor design.
 
 ## 2. Home spindle: what must be reachable
 
@@ -79,13 +77,7 @@ Several cited docs pages describe the new knot2 / `org.tangled.*` generation (th
 
 ## 4. Dynamic DNS without a tunnel
 
-- The spindle's public side is **hostname-only**: `SPINDLE_SERVER_HOSTNAME` is "Public hostname. The spindle DID is `did:web:<hostname>`", and all docs show `https://<hostname>/…`. No documented setting for a public port. Behind-NAT guidance is not documented anywhere I found.
-- **Non-standard port.** The `did:web` spec has a port encoding, but Tangled's support is **undocumented**. The tack docs say "reachable at `https://<hostname>` with no redirects". Plan on **443**.
-- **Dynamic DNS plus port forward.**
-  - Forward 443 to a reverse proxy (the docs give Caddy and Nginx examples) that forwards to :6555 with websocket upgrades.
-  - Use Caddy with the Cloudflare DNS-01 challenge to get a certificate, with a dynamic DNS updater (for example ddclient) on the Cloudflare zone.
-  - It fails behind CGNAT, and on a dynamic IP the knot's calls fail until DNS refreshes. It also exposes your home IP and a Docker-socket host to the internet.
-  - Prefer the tunnel.
+Removed: ruled out by "the workstation is never reachable from the internet".
 
 ## 5. Uptime: what happens when the desktop sleeps
 
@@ -116,22 +108,22 @@ Several cited docs pages describe the new knot2 / `org.tangled.*` generation (th
 
 | Option | Cost | Uptime | Setup effort | Survives laptop closing? | Verdict |
 |---|---|---|---|---|---|
-| Hosted spindle (Tangled) | Free ("always a free tier") | Operated by Tangled | ~2 min: pick it in Settings → Pipelines | Yes | **Try first.** Unverified: timeout (default 5 min), engines, admission, self-hosted knot. |
-| Home desktop + Cloudflare Tunnel | Free (Cloudflare + your electricity) | Only while desktop is awake | Medium: Nix/Docker, key, DID, `cloudflared`, systemd | Yes (the laptop isn't involved), but not if the desktop sleeps | **Good fallback.** Keep the desktop awake or accept the ≤ 3-day queue. |
-| Home desktop + port forward + DDNS | Free | Only while awake and IP current | Higher: router, DDNS, TLS, CGNAT-dependent | Same | **Avoid.** Needs 443 inbound and a public IP; tunnel is strictly easier. |
-| Spindle on the VPS next to the knot | VPS cost (extra CPU/RAM for Playwright) | Same as the knot | Medium: same as home, but a public IP and no tunnel | Yes | **Best for reliability.** Docker + `nixery` needs no KVM. Needs enough RAM (6 GiB default container cap). |
+| ~~Hosted spindle (Tangled)~~ | | | | | **Ruled out:** hosted by others. |
+| ~~Home desktop + Cloudflare Tunnel~~ | | | | | **Ruled out:** makes the workstation reachable. |
+| ~~Home desktop + port forward + DDNS~~ | | | | | **Ruled out:** same. |
+| Home desktop as `executor` dialing a `mill` on the VPS | Free | Mill: same as the knot. Executor: only while the desktop is awake | Medium: two roles, a mill token, `wss://` to the VPS | Yes | **Candidate.** `alice` has no inbound exposure. Costs: the mill is a spindle on the VPS, so the spindle's stored secrets live there. Spike in `hosting/03`. |
+| Home desktop, standalone, tailnet-only | Free | Only while awake | Needs Tailscale and `SPINDLE_DEV` for private addresses | Yes | **Candidate, weaker.** Unverified whether Tangled's web app must reach the spindle too. |
+| Spindle on the VPS next to the knot | VPS cost (extra CPU/RAM for Playwright) | Same as the knot | Medium: same as home, but a public IP and no tunnel | Yes | **Fallback.** Docker + `nixery` needs no KVM. Needs enough RAM (6 GiB default container cap). |
 | Cloudflare Workers Builds | Free tier: 3,000 min/month | Cloudflare | Needs GitHub/GitLab mirror | Yes | **Not suitable** as the Tangled CI. Only useful as a deploy step. |
 
 **Suggested path:**
-1. Pick the hosted spindle; push a test and confirm the nixery timeout and that Playwright fits.
-2. If it works, add `CLOUDFLARE_API_TOKEN` as a secret and deploy via `wrangler` in the workflow.
-3. If limits bite, run a spindle on the VPS. Add the desktop later as an `executor` (see below).
+1. Spike the mill on the VPS plus an `executor` on `alice` (`microvm` engine; Docker/`nixery` as the fallback engine). Confirm Playwright fits and the workflow timeout is set.
+2. If the executor works, deploy from CI with the deploy credentials as spindle secrets.
+3. If it doesn't, run a standalone spindle on the VPS.
 
 **Optional later:** the config docs describe `SPINDLE_ROLE=executor` ("dials a mill and runs jobs"; the VPS spindle is the `mill`). The desktop dials out, so it needs no tunnel. The executor buffers events in an outbox and replays on reconnect (https://tangled.org/willdot.net/core/blob/b61aa17914a218636fbf6dc6ee13a47f0e360865/spindle/mill/executor/outbox.go). Behaviour when the executor is offline is not documented.
 
 ## Gaps / uncertain
-- Current hosted-spindle limits (timeout, concurrency, quotas, CI minutes) and whether it offers `microvm` are not published. The infra config I saw was old (6 months).
-- Whether the hosted spindle accepts repos from any self-hosted knot (admission policy) was not found documented.
 - Exact `give_up_after` versus `max_age` semantics when the spindle is wholly unreachable. I read only part of the outbox patch.
 - Whether non-standard ports are supported for the spindle's public address (no docs).
 - Whether a tunnel's 125s read timeout is a problem for a slow `notifyEvent` sync. Not tested.

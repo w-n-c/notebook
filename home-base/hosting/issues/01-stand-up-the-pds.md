@@ -47,8 +47,8 @@ closes; blocks site deployment.
 
 - [ ] **Spike first:** a scratch Tranquil process with `storage.backend = "s3"`
       pointed at R2 stores and serves one blob (`AWS_REGION=auto`, path-style
-      addressing as needed, and the jurisdiction endpoint if the bucket has one —
-      the plain endpoint cannot see jurisdiction buckets), and `pgbackrest check`
+      addressing as needed, and the plain account endpoint — the buckets carry an
+      ENAM location hint, not a jurisdiction), and `pgbackrest check`
       passes with an R2 repository.
       If either fails, stop and revise ADR 0015 before building further.
 - [ ] `dig +short pds.newell.codes` returns the VPS's address, not a Cloudflare
