@@ -20,23 +20,25 @@ by any guardrail.
 
 ## Requirements
 
-1. **Protect the sops age identity directory.** Any path under
-   `~/.config/sops/age/` (including `keys.txt`) is a protected credential for
-   `read`, `write`, `edit`, `grep`, and `bash`.
+1. **Protect the sops identity store.** Any path under `$XDG_CONFIG_HOME/sops/`
+   (default `~/.config/sops/`), including `age/keys.txt`, is a protected
+   credential for `read`, `write`, `edit`, `grep`, and `bash`. The whole store
+   is protected so a recursive `grep ~/.config/sops` cannot reach the identity.
 2. **Protect `~/.ssh` by directory, not filename.** Any file under `~/.ssh/` is
    protected, whatever it is called (`github`, `yubicat`, `id_ed25519`, `.pub`).
 3. **Judge bash commands by the path they name, not by the reader.** A command that
    names a protected path is blocked for *any* consumer: `cat`, `base64`, `rg`,
    `sed`, `cp`, `xxd`, `openssl pkey -in`, `age-keygen -y`, inline
    `python3 -c "open(...)"`, and the same command inside a heredoc or quoted string.
-4. **Recognise real spellings.** `~`, `$HOME`, `${HOME}`, `$XDG_CONFIG_HOME`,
-   `${XDG_CONFIG_HOME}`, absolute paths, `..` segments, relative paths, and chains
-   such as `cd ~/.config/sops/age && cat keys.txt` (the `cd` itself names the path).
+4. **Recognise real spellings.** `~`, `$HOME`, `${HOME}`, `${HOME:-…}`,
+   `$XDG_CONFIG_HOME`, `${XDG_CONFIG_HOME}`, `${XDG_CONFIG_HOME:-…}`, absolute
+   paths, `..` segments, relative paths, and chains such as
+   `cd ~/.config/sops/age && cat keys.txt` (the `cd` itself names the path).
 5. **Resolve symlinks.** A symlink whose target is protected is blocked when read
    through the link.
-6. **Do not break key *consumers*.** `ssh -i ~/.ssh/hostinger-1p`,
-   `scp -i`, `sftp -i`, `ssh-add`, and `git` with an explicit identity option do
-   not emit private bytes and stay allowed. A consumer segment with a command
+6. **Do not break key *consumers*.** `ssh -i ~/.ssh/hostinger-1p`, `scp -i`,
+   `sftp -i`, and `ssh-add` take the identity as an argument and do not emit
+   private bytes, so they stay allowed. A consumer segment with a local command
    substitution (`ssh host "$(cat …)"`) is not exempt.
 7. **Keep the existing rules.** `.env*`, `auth.json`, `mcp-auth.json`,
    `oauth_creds.json` behaviour is unchanged, including `.env.example`/`.env.template`
