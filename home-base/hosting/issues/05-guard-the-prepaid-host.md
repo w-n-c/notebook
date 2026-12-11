@@ -1,5 +1,7 @@
 # 05 — Guard the Prepaid Host Against Destroy
 
+> **Moved 2026-12-11.** Infra now lives in `~/code/wonderland/infra` (terranix, sops, deploy-rs). **Re-filed as wonderland `.scratch/fleet/issues/08-terranix-adopt-the-vps.md`; do the work there.** Neither repo has any tofu config yet. Criterion 8 is **revised by the owner (2026-12-11): no snapshot** (flake + R2 + pgBackRest make it redundant); 2FA and token hygiene moved to wonderland `fleet/22`. The `state-backups/` copy (7) is not carried by `fleet/08` and has no owner. Gap tickets: wonderland `fleet/18` (PDS), `19` (backups), `20` (knot), `21` (real-account migration), `22` (accounts). This text is kept as the rationale.
+
 **What to build:** the guardrails that make an accidental `tofu apply` or
 `tofu destroy` unable to cancel the 24-month prepaid subscription for VPS
 `2240793`. They are not hardening; they are the thing that stands between a typo
@@ -48,8 +50,9 @@ resource rather than added afterwards.
   check the second one.
 - Hostinger-side actions (2FA, snapshots) are outside Tofu entirely and no
   lifecycle block touches them. The subscription is `16BWATVcrtUkK3wjj`, two
-  years, **auto-renewing at $359.76 on 2028-11-20** — decide whether to disable
-  auto-renewal well before then, because nothing in this repo does it.
+  years. It was auto-renewing at $359.76 on 2028-11-20; **auto-renewal was
+  verified OFF in hPanel on 2026-12-11** (owner). Nothing in config manages it,
+  so a terranix import does not change it; re-check in hPanel before 2028-11-20.
 
 **Blocking Edges:** Blocks #01 — the first `apply` cannot happen until these
 are in place.

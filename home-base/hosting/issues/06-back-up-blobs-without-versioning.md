@@ -1,5 +1,7 @@
 # 06 — Back Up Blobs Without Versioning
 
+> **Moved 2026-12-11.** Infra now lives in `~/code/wonderland/infra` (terranix, sops, deploy-rs). The R2 buckets `pds-blobs` and `pds-backups` already exist. No wonderland ticket yet for the rclone/pgBackRest units; parked until the hosting review.
+
 **What to build:** the thing that makes "the blobs are fine" true — a scheduled,
 append-only copy of `pds-blobs` into `pds-backups`, plus pgBackRest on the same
 target, with a restore rehearsed once.
@@ -48,7 +50,9 @@ rclone copy r2:pds-blobs r2:pds-backups/blobs/ --ignore-existing --immutable
 and `--immutable` makes rclone refuse to overwrite a differing destination
 object, so a bug in the copy cannot become a bug in the backup.
 
-**Open decision, deliberately left current:** whether the destination stays in
+**Decided 2026-12-11 (owner): the destination stays in the same R2 account; no Backblaze B2.** Single-user volume is small; revisit only if cost grows. The text below is the original question.
+
+**Was open:** whether the destination stays in
 the same R2 account (cheap, one provider to lose) or goes to Backblaze B2 (native
 versioning, a second vendor, about $6/TB-month). The append-only copy is correct
 either way, so this settles on cost rather than design. Record the answer here

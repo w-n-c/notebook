@@ -1,5 +1,7 @@
 # 01 — Stand Up the PDS
 
+> **Moved 2026-12-11.** Infra now lives in `~/code/wonderland/infra` (terranix, sops, deploy-rs). Status checked against wonderland: **still open.** The sops config (`infra/.sops.yaml`, `secrets/pds.enc.yaml`) only satisfies the *prerequisite*, not the ticket. Of the 12 criteria: 1 met (`pds.newell.codes` A record, made by hand), 1 partial (`MASTER_KEY` exists; no escrow policy), 10 unmet (no tofu config, no host record, no PDS/pgBackRest/backups; box answers only on :22). Delivered by wonderland `fleet/06` (host record), `07` (sops-nix), `08` (terranix, = hosting/05) and `09` (first deploy with deploy-rs). `nixos-anywhere` is no longer in the design. PDS install, backups and migration have no wonderland ticket yet.
+
 **What to build:** a self-hosted atproto PDS (Tranquil) for the owner's account on
 one Hostinger KVM 2 VPS in Paris, declared in `infra/`, with Postgres on the host,
 blobs in R2, and a backup that has been restored once. Decisions are fixed in ADR

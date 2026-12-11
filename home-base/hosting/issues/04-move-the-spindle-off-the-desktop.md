@@ -1,5 +1,7 @@
 # 04 — Move the Spindle Off the Desktop
 
+> **Moved 2026-12-11.** Infra now lives in `~/code/wonderland/infra` (terranix, sops, deploy-rs). Superseded in intent by `fleet/spec.md` (the knot leaves `alice` first). Parked.
+
 **What to build:** run the spindle somewhere always-on (the VPS, or a cloud
 runner) following the runbook written in #03, so deploys no longer depend on the
 desktop being awake.

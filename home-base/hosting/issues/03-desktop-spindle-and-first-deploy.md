@@ -1,5 +1,7 @@
 # 03 — Desktop Spindle and First Deploy
 
+> **Moved 2026-12-11.** Infra now lives in `~/code/wonderland/infra` (terranix, sops, deploy-rs). The spindle design changed (`alice` behind a Cloudflare Tunnel, `microvm` engine); rewrite is wonderland `fleet/14`. Parked.
+
 **What to build:** a Tangled spindle on the owner's desktop that runs this repo's
 full CI on every push to the knot, then deploys. It is built to the permissions a
 cloud CI runner would have, so moving it to the cloud later is a configuration

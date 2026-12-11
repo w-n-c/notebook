@@ -1,5 +1,7 @@
 # 02 — Stand Up the Knot
 
+> **Moved 2026-12-11.** Infra now lives in `~/code/wonderland/infra` (terranix, sops, deploy-rs). Not started; no wonderland ticket yet. Parked until the hosting review. See `.scratch/fleet/spec.md`.
+
 **What to build:** a Tangled knot (`services.tangled.knot-rs`) on the PDS host, as
 the primary forge, with its state backed up and restorable.
 
