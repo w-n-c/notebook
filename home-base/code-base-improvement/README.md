@@ -33,7 +33,9 @@ reading files under `src/` with `readFileSync`/`read`.
 
 Tickets 01 is the practice change plus the two Hero files, because
 `code-organisation/10` is blocked on it. Tickets 02–07 are the remainder: created,
-not started, one file each so they can be picked up independently.
+not started, one file each so they can be picked up independently. All six closed
+on 2026-12-11; their counts are the `toContain` sample this page took, not each
+file's total `expect` calls, and every ticket records the difference it found.
 
 ## The rule the inventory serves
 

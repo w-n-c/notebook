@@ -10,21 +10,23 @@ move what stands in for behaviour onto the module or the built output.
 
 **Acceptance Criteria:**
 
-- [ ] Every assertion in the file is classified as artefact or behaviour, and the
+- [x] Every assertion in the file is classified as artefact or behaviour, and the
       behaviour ones are deleted (where `e2e/navigation.spec.ts`,
       `e2e/home-fidelity.spec.ts` or `e2e/narrow.spec.ts` already measures them) or
       rewritten against the module that exports the behaviour.
-- [ ] No assertion reads `.svelte` or `.astro` source for a call, an attribute, a
+- [x] No assertion reads `.svelte` or `.astro` source for a call, an attribute, a
       guard or a piece of state; built output (`dist/`) is still fair game.
-- [ ] `bun test ./tests` and `bash scripts/ci.sh` are green.
+- [x] `bun test ./tests` and `bash scripts/ci.sh` are green: 360 tests, gate
+      green on 2026-12-11.
 
 **Notes (implementation):**
 
-- The inventory's "14" is the count of `toContain` assertions; the file holds
-  **26** `expect`/`expectIncludes` statements (**35** executions, two loops). After:
-  **25** statements, **34** executions. Still **9** `it`-blocks: one is rewritten,
-  none deleted. The ticket's "mostly on `Layout.astro`" was wrong — 12 of the 14
-  read `src/styles/global.css` and only 2 read the layout.
+- The inventory's "14" is a count of its own `toContain` sample, not the file:
+  before, **26** `expect`/`expectIncludes` statements across **9** `it`-blocks
+  (**35** executions, two loops); after, **25** / **34** / **9**. The ticket's
+  "mostly on `Layout.astro`" had the file backwards — 2 statements read the
+  layout, the rest read `src/styles/global.css`, and the landmark checks read
+  `dist/index.html`.
 - **Two descriptions of the subject changed, not just the assertions.** The first
   describe reads the site's *own* stylesheet, and there the file **is** the
   artefact: "the site must not write `box-sizing: border-box` / `--measure:` /
@@ -38,13 +40,15 @@ move what stands in for behaviour onto the module or the built output.
   `base`-layer `main { inline-size }` absence, and the five landmark `hasElement`
   checks plus the two primitive classes — the last seven read `dist/index.html`.
 - **Re-pointed at the artefact** — 2 statements: `import '../styles/global.css'`
-  in `Layout.astro` is a shape, so the test now asks the *page*: it links a
-  stylesheet, and `siteCss()` carries the site-owned lead rule
-  (`header:is(h1,h2)+p`, compared whitespace-insensitively because the build
-  minifies). That is also stronger: it fails if the build drops the sheet, which
-  the import line could not notice. `expect(indexHtml).toMatch(/<nav[^>]*>/)`
-  became `hasElement(indexHtml, 'nav', { 'aria-label': 'Primary' })` — same
-  subject, but the label is the one `e2e/recipes.spec.ts` addresses.
+  in `Layout.astro` is a shape, so the test now asks the *page*: it collects the
+  `<link rel="stylesheet">` hrefs, reads those bytes under `dist/`, and requires
+  the site-owned lead rule in them. Linking the sheet and carrying the rule are
+  one assertion pair, so an unlinked or empty sheet fails; the match is
+  whitespace-tolerant (the build minifies) but insists on the descendant
+  combinator's own space, because `header:is(h1,h2)+p` is a different selector.
+  `expect(indexHtml).toMatch(/<nav[^>]*>/)` became
+  `hasElement(indexHtml, 'nav', { 'aria-label': 'Primary' })` — same subject, but
+  the label is the one `e2e/recipes.spec.ts` addresses.
 - **Deleted, because another owner measures it:** the Home link's
   `aria-current="page"` (→ `tests/home-a11y.test.ts`, "renders the hero, the
   profile links in the footer, and no listings", and `e2e/home-fidelity.spec.ts`,
@@ -61,8 +65,10 @@ move what stands in for behaviour onto the module or the built output.
   links would not trip — so the uniqueness stays here, on `dist/`.
 - The local `siteCss` constant became `globalCss`, so importing the `siteCss()`
   helper does not shadow it.
-- Verified by reading the emitted `dist/index.html` and `dist/_astro/*.css` for
-  the three new expectations (`nav[aria-label="Primary"]`, one
-  `rel="stylesheet"` link, `header:is(h1,h2)+p`) and by
-  `bunx prettier --check tests/page-shell.test.ts`. Not run here, per the
-  coordinator's no-build instruction: `bun test`, `bun run build`, the gate.
+- Verified: `bun test ./tests` (360 pass) and `bash scripts/ci.sh` green on
+  2026-12-11, after the review below.
+- **Review fix:** the first draft stripped all whitespace before matching
+  `header :is(h1, h2) + p`, which also strips the descendant combinator —
+  `header:is(h1,h2)+p` would have passed. Now a whitespace-tolerant regex that
+  requires the space, and the rule is looked for in the sheet the page links
+  rather than in the concatenated `siteCss()`.

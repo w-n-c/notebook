@@ -11,17 +11,22 @@ rule, and leave it alone if it does.
 
 - [x] Each of the 3 assertions asserts on a token declaration or on built CSS, not
       on a component's source.
-- [ ] `bun test ./tests` and `bash scripts/ci.sh` are green.
+- [x] `bun test ./tests` and `bash scripts/ci.sh` are green: 360 tests, gate
+      green on 2026-12-11.
 
 **Notes (implementation):**
 
 - **Nothing changed in the test**, and that is the ticket's answer: the three
   assertions already read the declarations that *are* the texture tokens, not a
   component's source. No edit to `tests/paper-texture.test.ts`.
-- All three belong to `describe('global.css — a tile on the root per scheme, …')`
-  and read `src/styles/global.css` through the file's own `rules()` reader — the
-  declaring stylesheet, which the standard names as fair game (*"a declaration, a
-  token, a stylesheet rule"*), not `HeroSearch.svelte`-style component source.
+- All three read `src/styles/global.css` through the file's own `rules()` reader —
+  the declaring stylesheet, which the standard names as fair game (*"a
+  declaration, a token, a stylesheet rule"*), not `HeroSearch.svelte`-style
+  component source. They are the tile's light root, dark root and switched-off
+  cases, all three in `describe('global.css — a tile on the root per scheme, …')`.
+  The `grain.svg` sweep the file also contains is in
+  `describe('the tile is the only grain on the page')` and is not one of the
+  three: it asserts an absence across `src/`, which no single artefact can own. 
 - **Light root:** `background-image` contains `paper-light.png`,
   `background-repeat` is `repeat`, `background-blend-mode` is `multiply` — the
   four declarations of the `:root` rule in `@layer base`
@@ -56,5 +61,5 @@ rule, and leave it alone if it does.
   `color-mix(in srgb, var(--surface-canvas) 30%, transparent)`); the sweeps assert
   the *absence* of a mechanism across the tree, which no single artefact can
   express.
-- Gate not run here: the change is a no-op in the suite, so `bun test ./tests`
-  and `bash scripts/ci.sh` stand exactly as they were; the coordinator runs them.
+- Gate: `bun test ./tests` (360 pass) and `bash scripts/ci.sh` green on
+  2026-12-11 — the no-op run the ticket's AC asks for.

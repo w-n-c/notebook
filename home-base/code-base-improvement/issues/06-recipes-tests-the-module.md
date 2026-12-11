@@ -10,9 +10,10 @@ belongs to `e2e/recipes.spec.ts`.
 
 **Acceptance Criteria:**
 
-- [ ] No assertion reads `recipes.ts` as text; the assertions go through the
+- [x] No assertion reads `recipes.ts` as text; the assertions go through the
       exported table (or `dist/` CSS where the subject is the emitted rule).
-- [ ] `bun test ./tests` and `bash scripts/ci.sh` are green.
+- [x] `bun test ./tests` and `bash scripts/ci.sh` are green: 360 tests, gate
+      green on 2026-12-11.
 
 **Notes (implementation):**
 
@@ -26,11 +27,14 @@ belongs to `e2e/recipes.spec.ts`.
   asserts the shape its own title claims: `/^[a-z][a-z0-9-]*$/`.
 - **Re-pointed at the artefact:** the five hardcoded CSS strings
   (`.text-muted { color: var(--text-muted); }` and friends) are gone. In their
-  place a single test reads `siteCss()` and asserts the site emits exactly one
-  `@layer utilities` block, that every recipe class is in it, and that every
-  table declaration is in it — the declaration strings come from `RECIPES`
-  whitespace-stripped, because the build minifies. The table↔CSS faithfulness is
-  still pinned by the committed-file test (`recipes.css` must equal
+  place one test reads `siteCss()`, splits the single `@layer utilities` block
+  into rules, and for each recipe's resting rule and each of its `states` finds
+  the rule with that selector and requires *its own* declarations in that rule's
+  body. The declaration strings come from `RECIPES`, whitespace-stripped because
+  the build minifies. Pairing selector to declarations is what the fixed strings
+  carried — containment anywhere in the layer would let `.text-strong` ship
+  `text-accent`'s colour and still pass. The table↔CSS faithfulness is also
+  pinned by the committed-file test (`recipes.css` must equal
   `generateRecipesCss()`), which reads a stylesheet whose bytes *are* the
   artefact.
 - **Rendered result:** unchanged and untouched — computed ink, hover underline
@@ -43,3 +47,7 @@ belongs to `e2e/recipes.spec.ts`.
 - Counts: **17** assertion sites before, **16** after; at runtime **22** →
   **58**, the growth being the two table walks (8 declarations, 6 classes) that
   replaced the fixed strings.
+- **Review fix:** the first draft asserted containment only ("every class and
+  every declaration appears in the layer"), which lost the pairing. It now
+  resolves each recipe rule by selector and checks that rule's own declarations —
+  7 rules, 15 assertions.

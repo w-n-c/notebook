@@ -29,7 +29,45 @@ review flagged: the layout should compose, not implement.
 or a new navigation affordance.
 **Blocked by:** code-organisation/04, code-organisation/05
 (hero and shell Regions: the new files are created at their final paths).
-**Status:** `open` — grilled 2026-11-24; decisions below, ready to implement.
+**Status:** `open` — grilled 2026-11-24; **partly landed since, re-read the premise
+check below before implementing.**
+
+## Premise check (2026-12-11)
+
+The ADR-less half of this ticket shipped on its own, in a different shape than the
+grill assumed. Do not re-implement what exists; the decisions below still hold, but
+four of the seven acceptance criteria are already satisfied.
+
+**Already done:**
+
+- `src/regions/hero/view-transition.ts` exists as the DOM adapter: `entryElement`
+  (exact match, for the island's click), `entryForUrl` (normalised, one pass, for
+  `pageswap`/`pagereveal`), `nameEntryForNavigation`, and the exit sequence.
+- `ReturnToHero.astro` and both layout scripts no longer hand-roll the path
+  decision; only `HeroSearch.svelte:238` and `view-transition.ts:53` still write
+  `supportsCrossDocumentViewTransition(...) || reducedMotion()` inline.
+- `glideFrom`-equivalent maths and the exit token live in the region already
+  (code-organisation/15–22 landed after the grill).
+
+**Still open, and all that is left:**
+
+1. **`navigationPath(env): 'native' | 'fallback' | 'instant'`** in `motion.ts`,
+   native beating reduced motion, and its two inline callers rewritten to use it.
+   This is the AC that still buys something.
+2. **One lookup.** `entryElement` (`view-transition.ts:38`) and `entryForUrl`
+   (`:106`) scan the same attribute twice; the grill wanted one `findEntry(url,
+   root)` with a flag or a normalisation that serves both, since the island needs
+   exact and the navigation needs normalised. Decide that here, not by adding a
+   third.
+3. **`Layout.astro` still has three inline `<script>` blocks** (`:57`, `:163`,
+   `:254`) — the Region-owned `NavigationMotionArm`/`Play`/`ServiceWorkerRegistration`
+   move is entirely undone. This is the largest remaining piece.
+4. The glossary term and the one-line ADR 0010 decision 4 pointer.
+
+**ACs to drop or rewrite:** the `leaveTo`/`interceptLeave` bullets (the exit already
+lives in `view-transition.ts`, under different names), and the `NavigationMotion*`
+names in the `index.ts` bullet — name what exists rather than resurrecting the
+grill's names.
 
 ## Decisions (grilling session)
 
